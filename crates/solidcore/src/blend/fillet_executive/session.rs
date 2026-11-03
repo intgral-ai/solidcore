@@ -97,6 +97,7 @@ use crate::topology::{Brep, EdgeId, EdgeuseId, FaceId, VertexId};
 pub mod ball_regular;
 pub mod band_cuts;
 mod big_radius;
+mod blend_face_log;
 mod classification;
 mod cliff_overflow;
 mod concave_nxn;
@@ -315,6 +316,9 @@ struct SessionObjects<'target> {
     /// vertices the caller sets back, where no Ball is built. Read only with
     /// `Kernel::fixes.fillet_blend_corner`.
     set_back_vertices: Vec<VertexId>,
+    /// (not upstream, #2489) The marks of the faces the session made, while
+    /// `Kernel::blend_face_log` is on (`blend_face_log`).
+    blend_face_marks: Vec<AttributeHandle>,
 }
 
 impl SessionObjects<'_> {
@@ -1471,6 +1475,7 @@ impl<'target> FilletSession<'target> {
                 curve_blend_self_intersection_handler: None,
                 swept_turns: false,
                 set_back_vertices: Vec::new(),
+                blend_face_marks: Vec::new(),
             },
         })
     }
