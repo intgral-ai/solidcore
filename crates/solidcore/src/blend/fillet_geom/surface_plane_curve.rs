@@ -26,7 +26,7 @@ use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
 use crate::nurbs::knots::Side;
 use crate::surface::surface::p4::NoObject;
 use crate::surface::surface::p5::DropPointOptions;
-use crate::surface::surface::Surface;
+use crate::surface::surface::{Surface, SurfaceKind};
 
 const OP: &str = "blend::fillet_geom::surface_plane_curve::surface_plane_curve";
 
@@ -68,6 +68,77 @@ fn first_derivs(k: &Kernel, surface: &Surface, uv: Point2) -> Result<(Vec3, Vec3
     Ok((at(0, 0)?, at(1, 0)?, at(0, 1)?))
 }
 
+/// The narrow tracer rule: a blend's stored net may answer only when its certified
+/// bound is finite and positive and the tracer's request (`0.1 * tol`) is finite and
+/// positive and at least that bound. Everything else keeps the surface's own dispatch.
+fn net_within(bound: f64, request: f64) -> bool {
+    bound.is_finite() && bound > 0.0 && request.is_finite() && request > 0.0 && bound <= request
+}
+
+/// The tracer's derivative rows at `uv`: `surface`'s own evaluation, except that a
+/// surface that is itself a [`SurfaceKind::ProceduralBlend`] whose stored bound is
+/// within the tracer's request answers as its certified net, with the caller's orders
+/// and flags unchanged. A wrapper, a non-blend or an ineligible blend falls through to
+/// `surface`'s existing dispatch exactly.
+fn surface_rows(
+    k: &Kernel,
+    surface: &Surface,
+    uv: Point2,
+    highest_u_deriv: usize,
+    highest_v_deriv: usize,
+    flags: EvaluateFlags,
+    request: f64,
+) -> Result<Vec<Vec<Vec3>>> {
+    if let SurfaceKind::ProceduralBlend(pb) = surface.kind() {
+        if net_within(pb.bound(), request) {
+            // The direct net call is the same dispatch step the surface's own
+            // `evaluate` guards with `check_evaluation_copy_depth(0)`; keep that
+            // exact check here, before the net, and not on the fallback (which
+            // runs the original `surface.evaluate`).
+            surface.check_evaluation_copy_depth(0)?;
+            return pb
+                .net()
+                .evaluate(uv, highest_u_deriv, highest_v_deriv, flags);
+        }
+    }
+    surface.evaluate(k, uv, highest_u_deriv, highest_v_deriv, flags)
+}
+
+/// The tracer's point at `uv`, with the same narrow rule and the same fallback.
+fn surface_point(k: &Kernel, surface: &Surface, uv: Point2, request: f64) -> Result<Point3> {
+    if let SurfaceKind::ProceduralBlend(pb) = surface.kind() {
+        if net_within(pb.bound(), request) {
+            // As in `surface.evaluate_point`: the copy-depth guard precedes dispatch.
+            surface.check_evaluation_copy_depth(0)?;
+            return pb.net().evaluate_point(uv);
+        }
+    }
+    surface.evaluate_point(k, uv)
+}
+
+/// [`first_derivs`] with the tracer's narrow net rule at `request`.
+fn first_derivs_within(
+    k: &Kernel,
+    surface: &Surface,
+    uv: Point2,
+    request: f64,
+) -> Result<(Vec3, Vec3, Vec3)> {
+    let flags = EvaluateFlags {
+        u_side: Side::Left,
+        v_side: Side::Left,
+        only_upper_half: false,
+        non_zero_tangents: false,
+    };
+    let d = surface_rows(k, surface, uv, 1, 1, flags, request)?;
+    let at = |i: usize, j: usize| {
+        d.get(i)
+            .and_then(|row| row.get(j))
+            .copied()
+            .ok_or_else(|| SolidError::sm_err(OP))
+    };
+    Ok((at(0, 0)?, at(1, 0)?, at(0, 1)?))
+}
+
 /// What the routine solves on: the surface and the plane's point, axes and normal.
 struct Tracer<'a> {
     k: &'a Kernel,
@@ -81,6 +152,8 @@ struct Tracer<'a> {
     g22: f64,
     det_g: f64,
     scale: f64,
+    /// The tracer's request for the surface's points and partials (`0.1 * tol`).
+    request: f64,
 }
 
 impl Tracer<'_> {
@@ -96,7 +169,7 @@ impl Tracer<'_> {
 
     /// `Eval`: `D`, `Du`, `Dv` on the surface and the plane's equation there.
     fn eval(&self, uv: Point2) -> Result<(Vec3, Vec3, Vec3, f64)> {
-        let (d, du, dv) = first_derivs(self.k, self.surf, uv)?;
+        let (d, du, dv) = first_derivs_within(self.k, self.surf, uv, self.request)?;
         Ok((d, du, dv, (d - self.origin).dot(self.normal)))
     }
 
@@ -205,6 +278,9 @@ pub fn surface_plane_curve(
     ang_tol: f64,
 ) -> Result<SurfacePlaneCurves> {
     let fail = || SolidError::sm_err(OP);
+    // The tracer's request for its surface's points and partials: a tenth of `tol`
+    // (#2510), as the curve itself is held to. Only this tracer consults it.
+    let request = 0.1 * tol;
     // the plane: O + u Pu + v Pv
     let (origin, plane_u, plane_v) = first_derivs(k, plane, Point2::new(0.0, 0.0))?;
     let normal = plane_u.cross(plane_v).unitize()?;
@@ -229,6 +305,7 @@ pub fn surface_plane_curve(
         g22,
         det_g,
         scale: smax(1.0, start.distance(end)),
+        request,
     };
 
     // both ends on the surface
@@ -238,7 +315,7 @@ pub fn surface_plane_curve(
         let d = surf.drop_point::<NoObject>(k, p, &dom, &DropPointOptions::default())?;
         *uv = d.result_uv;
         let ok = if d.success { tr.onto_plane(uv)? } else { false };
-        let on = surf.evaluate_point(k, *uv)?;
+        let on = surface_point(k, surf, *uv, request)?;
         if !ok || on.distance(p) > tol || (p - origin).dot(normal).abs() > tol {
             // an end is off the surface or the plane
             return Err(fail());
@@ -290,7 +367,7 @@ pub fn surface_plane_curve(
         }
         match turned {
             Some((tn, rn, turn)) if turn <= ang_tol => {
-                let x = surf.evaluate_point(k, next)?;
+                let x = surface_point(k, surf, next, request)?;
                 st.push(Station {
                     uv: next,
                     x,
@@ -374,8 +451,8 @@ pub fn surface_plane_curve(
                 let w = uv_surface.evaluate_point(k, at)?;
                 let mut on_uv = Point2::new(w.x, w.y);
                 let ok = tr.onto_plane(&mut on_uv)?;
-                let exact = surf.evaluate_point(k, on_uv)?;
-                let on_surface = surf.evaluate_point(k, Point2::new(w.x, w.y))?;
+                let exact = surface_point(k, surf, on_uv, request)?;
+                let on_surface = surface_point(k, surf, Point2::new(w.x, w.y), request)?;
                 if q == 2 {
                     mid_uv = on_uv;
                 }
@@ -400,7 +477,7 @@ pub fn surface_plane_curve(
         for (j, station) in st.iter().enumerate() {
             refined.push(*station);
             if let Some(&&(_, uv)) = pending.peek().filter(|&&&(at, _)| at == j) {
-                let x = surf.evaluate_point(k, uv)?;
+                let x = surface_point(k, surf, uv, request)?;
                 let (t, rate) = tr.tangent(uv, station.t)?;
                 refined.push(Station { uv, x, t, rate });
                 pending.next();
@@ -447,4 +524,210 @@ pub fn ends_on_both(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{net_within, surface_point, surface_rows};
+    use crate::geom::vector2d::Point2;
+    use crate::geom::vector3d::{Point3, Vec3};
+    use crate::kernel::Kernel;
+    use crate::nurbs::b_spline_curve::BSplineCurve;
+    use crate::nurbs::b_spline_surface::BSplineSurface;
+    use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
+    use crate::nurbs::knots::Side;
+    use crate::surface::offset_surface::{OffsetSurface, SS_UNKNOWN};
+    use crate::surface::plane::Plane;
+    use crate::surface::procedural_blend::{BlendDefinitionInput, NetScope, ProceduralBlend};
+    use crate::surface::surface::Surface;
+
+    #[test]
+    fn net_within_below_equal_above_and_invalid() {
+        let request = 4.0e-6;
+        assert!(net_within(3.95e-6, request)); // below
+        assert!(net_within(request, request)); // equal
+        assert!(!net_within(4.01e-6, request)); // above
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0] {
+            assert!(!net_within(bad, request), "bound {bad}");
+            assert!(!net_within(3.95e-6, bad), "request {bad}");
+        }
+    }
+
+    #[test]
+    fn a_non_blend_keeps_its_own_point_and_partial_dispatch() {
+        let k = Kernel::default();
+        let plane = Surface::from(Plane::from_normal(
+            Point3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ));
+        let uv = Point2::new(1.0, 2.0);
+        assert_eq!(
+            surface_point(&k, &plane, uv, 4.0e-6).unwrap(),
+            plane.evaluate_point(&k, uv).unwrap()
+        );
+        let flags = EvaluateFlags {
+            u_side: Side::Left,
+            v_side: Side::Left,
+            only_upper_half: false,
+            non_zero_tangents: false,
+        };
+        assert_eq!(
+            surface_rows(&k, &plane, uv, 1, 1, flags, 4.0e-6).unwrap(),
+            plane.evaluate(&k, uv, 1, 1, flags).unwrap()
+        );
+    }
+
+    fn square(z: f64) -> BSplineSurface {
+        BSplineSurface::create_bilinear_surface(
+            Point3::new(0.0, 0.0, z),
+            Point3::new(10.0, 0.0, z),
+            Point3::new(0.0, 10.0, z),
+            Point3::new(10.0, 10.0, z),
+        )
+        .unwrap()
+    }
+
+    fn line() -> BSplineCurve {
+        BSplineCurve::create_line_segment(3, Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0))
+            .unwrap()
+    }
+
+    fn blend_over_support_with_net(
+        k: &Kernel,
+        support0: &Surface,
+        net: &BSplineSurface,
+        bound: f64,
+    ) -> (Surface, BSplineSurface) {
+        let s1 = Surface::from(square(1.0));
+        let (leader, seed0, seed1) = (line(), line(), line());
+        let input = BlendDefinitionInput {
+            supports: [support0, &s1],
+            sides: [1.0, 1.0],
+            offsets: [2.0, 2.0],
+            law: None,
+            order: 1,
+            thumbweight: 0.0,
+            leader: &leader,
+            seeds: [&seed0, &seed1],
+            bound,
+        };
+        let pb = ProceduralBlend::create(k, net, &input, |_, w| w < 1.0).unwrap();
+        let stored = pb.net().clone();
+        (Surface::from(pb), stored)
+    }
+
+    fn blend_over_support(k: &Kernel, support0: &Surface, bound: f64) -> (Surface, BSplineSurface) {
+        blend_over_support_with_net(k, support0, &square(0.5), bound)
+    }
+
+    fn blend_surface(k: &Kernel, bound: f64) -> (Surface, BSplineSurface) {
+        blend_over_support(k, &Surface::from(square(0.0)), bound)
+    }
+
+    fn deep_offset_support(k: &Kernel, layers: usize) -> Surface {
+        let mut s = Surface::from(square(0.0));
+        for _ in 0..layers {
+            s = Surface::from(OffsetSurface::new(k, 0.1, s, true, SS_UNKNOWN).unwrap());
+        }
+        s
+    }
+
+    #[test]
+    fn an_eligible_blend_takes_its_actual_net_with_the_same_rows_and_status() {
+        let k = Kernel::default();
+        let (surf, net) = blend_surface(&k, 1.0e-6);
+        let uv = Point2::new(0.5, 0.5);
+        assert!(net_within(1.0e-6, 1.0e-6)); // equal
+                                             // Outside the narrow request the blend's own dispatch (the definition) does not solve.
+        assert!(surf.evaluate_point(&k, uv).is_err());
+        // At the tracer request the narrow path takes the actual stored net.
+        assert_eq!(
+            surface_point(&k, &surf, uv, 4.0e-6).unwrap(),
+            net.evaluate_point(uv).unwrap()
+        );
+        let flags = EvaluateFlags {
+            u_side: Side::Left,
+            v_side: Side::Left,
+            only_upper_half: false,
+            non_zero_tangents: false,
+        };
+        let rows = surface_rows(&k, &surf, uv, 1, 1, flags, 4.0e-6).unwrap();
+        assert_eq!(rows, net.evaluate(uv, 1, 1, flags).unwrap());
+        assert_eq!((rows.len(), rows[0].len(), rows[1].len()), (2, 2, 2));
+        // Below the stored bound the narrow rule yields to the original dispatch.
+        assert!(surface_point(&k, &surf, uv, 0.5e-6).is_err());
+        // The fixture passes the same copy-depth guard the original dispatch runs.
+        assert!(surf.check_evaluation_copy_depth(0).is_ok());
+    }
+
+    #[test]
+    fn below_bound_keeps_the_original_ambient_scope_behavior() {
+        let k = Kernel::default();
+        let (surf, net) = blend_surface(&k, 1.0e-6);
+        let uv = Point2::new(0.5, 0.5);
+        // No ambient scope: below the bound, `surface_point` falls back to the
+        // definition, which does not solve for this fixture.
+        assert!(surface_point(&k, &surf, uv, 0.5e-6).is_err());
+        assert!(surf.evaluate_point(&k, uv).is_err());
+        // A stock unbounded `NetScope::new` makes the original dispatch take the net;
+        // the narrow rule does not force S, so the fallback matches that behavior.
+        let _scope = NetScope::new(&k);
+        assert_eq!(
+            surface_point(&k, &surf, uv, 0.5e-6).unwrap(),
+            surf.evaluate_point(&k, uv).unwrap()
+        );
+        assert_eq!(
+            surface_point(&k, &surf, uv, 0.5e-6).unwrap(),
+            net.evaluate_point(uv).unwrap()
+        );
+    }
+
+    #[test]
+    fn equal_request_propagates_a_real_failing_net_result() {
+        let k = Kernel::default();
+        // A `BSplineSurface::new()` net has no NURB, so both `evaluate_point` and
+        // `evaluate` are real failing net results from a valid public constructor.
+        let empty = BSplineSurface::new();
+        let (surf, net) =
+            blend_over_support_with_net(&k, &Surface::from(square(0.0)), &empty, 1.0e-6);
+        let uv = Point2::new(0.5, 0.5);
+        let flags = EvaluateFlags {
+            u_side: Side::Left,
+            v_side: Side::Left,
+            only_upper_half: false,
+            non_zero_tangents: false,
+        };
+        // At the equal request the narrow path takes the net; its failing status must
+        // come back unchanged, not fall through to the definition.
+        let net_point_err = net.evaluate_point(uv).unwrap_err();
+        let got_point_err = surface_point(&k, &surf, uv, 1.0e-6).unwrap_err();
+        assert_eq!(got_point_err.to_string(), net_point_err.to_string());
+        let net_rows_err = net.evaluate(uv, 1, 1, flags).unwrap_err();
+        let got_rows_err = surface_rows(&k, &surf, uv, 1, 1, flags, 1.0e-6).unwrap_err();
+        assert_eq!(got_rows_err.to_string(), net_rows_err.to_string());
+    }
+
+    #[test]
+    fn an_eligible_blend_whose_support_nests_past_the_cap_is_refused_by_the_guard() {
+        let k = Kernel::default();
+        // `MAX_GEOMETRY_NESTING` is 32. `OffsetSurface::new` checks its base at depth 1
+        // and `Surface::copy` runs the guard at depth 0, so 32 layers is a valid
+        // surface and a valid blend support; the blend's own guard then walks one
+        // level deeper and refuses it.
+        let support = deep_offset_support(&k, 32);
+        assert!(support.check_evaluation_copy_depth(0).is_ok());
+        let (surf, net) = blend_over_support(&k, &support, 1.0e-6);
+        assert!(surf.check_evaluation_copy_depth(0).is_err());
+        let uv = Point2::new(0.5, 0.5);
+        // The net itself is usable: the guard, not the net, is what refuses.
+        assert!(net.evaluate_point(uv).is_ok());
+        let flags = EvaluateFlags {
+            u_side: Side::Left,
+            v_side: Side::Left,
+            only_upper_half: false,
+            non_zero_tangents: false,
+        };
+        assert!(surface_point(&k, &surf, uv, 4.0e-6).is_err());
+        assert!(surface_rows(&k, &surf, uv, 1, 1, flags, 4.0e-6).is_err());
+    }
 }

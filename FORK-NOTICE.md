@@ -30,5 +30,23 @@ Intgral added exactly two upstream changes:
 No check is disabled, relaxed or skipped. The upstream `LICENSE` and `NOTICE`
 files are retained unmodified.
 
-Changes are limited to those upstream patches. `git diff 8ddce901671f1cebd9214a31d21895d725e886c8`
-shows them.
+## Intgral adaptations
+
+The fork also carries the following Intgral-local adaptation, which is not an
+upstream change:
+
+- Tracer-local adaptation of the upstream #2510 tolerance-scope rule
+  (`d1e23b669514120ae15862651acdf64cac9df4a3` and
+  `de230408725948ed2a02e2befadc912e2668e6cf`), in
+  `crates/solidcore/src/blend/fillet_geom/surface_plane_curve.rs`: the
+  surface-plane curve tracer asks a procedural blend's certified net, with the
+  caller's orders and flags unchanged, only when the net's stored bound is
+  finite and positive and within the tracer's request (`0.1 * tol`); every
+  other surface keeps its own dispatch. Includes the adaptation's unit tests.
+  It is not a cherry-pick of those upstream commits and not full #2510 parity:
+  it adds no kernel or `NetScope` tolerance state, changes no other call site,
+  and adds no environment counters or wrapper change.
+
+Changes to upstream code are limited to the two upstream patches above; the
+adaptation is Intgral-local. `git diff 8ddce901671f1cebd9214a31d21895d725e886c8`
+shows all of them.
