@@ -1525,6 +1525,8 @@ pub struct UpstreamFixes {
     pub keep_exact_pcurves: bool,
     /// Shell, offset and thicken as one construction (tangency-labs/solidcore#2350; solidcore-native, no fork commit; WR-718). Built so far: its first stage, S1, each face's offset sheet exact or certified ([`crate::offset::construction::sheets`]), run inside today's executive. A B-spline face whose offset folds (the wall is thicker than a radius of curvature on its side: `(1 - k1 d)(1 - k2 d) > 0` not certified on the face) is refused with [`crate::SolidError::ShellRefused`] (`ShellRefusal::Fold`, status `SM_ERR`), naming the largest wall that works, instead of being built into a folded body or failing on its broken topology; and `ShellBrep`'s `ReplaceImplicitOffsets` replaces each implicit offset surface by a bicubic B-spline certified within the shell's tolerance of the exact offset at every parameter (Elber & Cohen's bound, from exact Bernstein products), instead of `N_SrfOffset`'s sampled fit. Offset faces and draft (`LocalOperation`) are not affected. Off: SMLib's behaviour.
     pub shell_one_construction: bool,
+    /// `SmBrep::SubdivideFaceAtDiscontinuities` cuts along every V knot: its V pass counts the V knots, where upstream counts the U knots (`SmBrep.cpp:18483`), so a face whose surface has more V knots than U knots is left uncut at the rest, and one with none in U is not cut in V at all (WR-589; the fork's tangency-labs/smlib@6eecf04).
+    pub subdivide_face_counts_v_knots: bool,
 }
 }
 
