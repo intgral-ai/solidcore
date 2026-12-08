@@ -2649,12 +2649,7 @@ fn subdivide_face_body(
             let line = match subdivide_face_surface(b, face)?.create_line_on_surf(k, start, end) {
                 Ok(line) => line,
                 Err(e) if e.is_unported() => return Err(e),
-                Err(_) => {
-                    return Err(SolidError::invalid_input(
-                        OP_SUBDIVIDE,
-                        "no iso line",
-                    ))
-                }
+                Err(_) => return Err(SolidError::invalid_input(OP_SUBDIVIDE, "no iso line")),
             };
             curves_3d.push(Curve::from(line));
         }
