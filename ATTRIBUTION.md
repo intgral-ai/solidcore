@@ -79,7 +79,23 @@ These are fetched at run time (never committed) and used only by difftest's
 - Use: the corpus' 25 `y23_*` cases come from this paper (its published data, or surface
   pairs reconstructed from its figures); each such case cites it in its `source` field.
 
+## Local law-corner port fixtures
+
+These were added by the local law-corner port (see `FORK-NOTICE.md`); they are
+test data only, Apache-2.0, from `tangency-labs/solidcore`.
+
+| Path | Author / source | Licence |
+|---|---|---|
+| `fixtures/topology.brep_p10/subdivide_c0.smb` | bherbruck, `25ee959d8` | Apache-2.0 |
+| `fixtures/topology.brep_p10/subdivide_g1.smb` | bherbruck, `25ee959d8` | Apache-2.0 |
+| `fixtures/topology.brep_p10/subdivide_u0v1.smb` | bherbruck, `25ee959d8` | Apache-2.0 |
+| `fixtures/topology.brep_p10/subdivide_u1v0.smb` | bherbruck, `25ee959d8` | Apache-2.0 |
+| `fixtures/topology.brep_p10/subdivide_u1v2.smb` | bherbruck, `25ee959d8` | Apache-2.0 |
+| `fixtures/topology.brep_p10/subdivide_cases.json` | bherbruck, `25ee959d8` | Apache-2.0 |
+| `crates/solidcore/tests/data/blend_definition_ledger/offset.md` | jyviko, `84dccf13b` | Apache-2.0 |
+
 ## Progress site
+
 
 ### d3-force
 
