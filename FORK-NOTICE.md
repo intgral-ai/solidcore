@@ -4,7 +4,7 @@ This repository is a fork of [tangency-labs/solidcore](https://github.com/tangen
 at commit `8ddce901671f1cebd9214a31d21895d725e886c8` (Apache-2.0).
 
 At the pinned `b8847093a112c576a5da026969be3a409e37cc39` snapshot Intgral
-carried exactly one upstream change, `78623e16604c701a827806c3f923655f21e8d041`
+carried one upstream change, `78623e16604c701a827806c3f923655f21e8d041`
 (public upstream):
 
 - `crates/solidcore/src/intersect/surface_intersector/p1.rs`
@@ -25,6 +25,40 @@ This composed scratch branch's current list is that pinned change plus:
   box rounded r 1.5 all round failed to shell 2 in even in process. Asked
   first, its corners collapse and the shell builds: 15305.435766881, its
   closed form to 1.9e-14. Without the flag nothing changes.
+- `23a97889b8a3d4e631130cd2e69036613ddeb134` (merge of public upstream PR
+  #2369, fixing the #2310 setback corner; commits `3cf220bac`, `130056eff`,
+  `7ff69b080`, `6c87a7323`, `7b59ad6f8`, `71aaad79e`, all by Brett Lawson),
+  in:
+  - `crates/solidcore/src/blend/blend_corner/{ball,setback,swept}.rs`
+  - `crates/solidcore/src/blend/blend_setback.rs` and
+    `crates/solidcore/src/blend/blend_setback/{certify,graph,qp,scale}.rs`
+  - `crates/solidcore/src/blend/fillet_corner/topology.rs`
+  - `crates/solidcore/src/blend/fillet_executive/{p1,p3,p3_tests,session}.rs`
+  - `crates/solidcore/src/blend/fillet_executive/session/ease.rs`
+  - `crates/solidcore/src/blend/fillet_geom/p2.rs`, `crates/solidcore/src/kernel.rs`
+  - `crates/difftest/src/units/blend_fillet_executive_p{2,3}.rs`
+  - `crates/solidcore/tests/{fork_870c970_blend_setback,fork_smlib104_setback_corner,fork_smlib104_unequal_box_corner,issue_2369_g2_setback_corner}.rs`
+    and the three `crates/solidcore/tests/data/issue_2369_g2_*.smb` fixtures
+  - `plan/upstream-issues/WR-616--addendum-2026-11-02-setback-corner-certified-convex.md`
+
+  Purpose: build SMLib's `SmBlendSetback` corner for three rounds that meet
+  at a vertex, certified convex and grown in scale until its fill certifies,
+  where the previous port refused or kept a smaller patch. The corner a later
+  round meets at a mitre becomes the three-round setback corner (the `(2,2,3)`
+  and `(2,3,4)` cases: 15 faces, G1 across every seam) instead of a smooth
+  patch or a refusal. The squash includes the merge's own conflict
+  resolutions; outside the `session.rs` merge its added lines are the
+  upstream first-parent delta.
+- `69061cc3cdaa9de769e918d64a7fc8e9325a9148` (public upstream #2491;
+  test-only, by Brett Lawson), in
+  `crates/solidcore/tests/fork_smlib104_setback_corner.rs`: exclude
+  `fillet_exact_round_classes` from the fork-parity `all_fixes` list only.
+  That flag carries the solidcore-native exact line spine (#2419, WR-669
+  addendum) the fork does not have, which moves the flag-off volumes by about
+  1e-10; the pins, tolerances, other tests and Platform policy are unchanged.
+  Upstream later removed temporary ignores in `671609ca9`; this tree has none
+  of those ignores (only the two dump helpers are ignored) and none were
+  added.
 - the local law-corner port series below, ported from the same public
   `tangency-labs/solidcore` history.
 
@@ -61,7 +95,7 @@ Source→port map (upstream SHA → adaptation; every other pick is exact):
 | Upstream SHA | Author | Adaptation in this checkout |
 |---|---|---|
 | `25ee959d8` | bherbruck | b884's newer `Replace3DCurve` kept; private offset helper left alone and `brep_p2::replace_curve` carries 25ee's body; p10 helpers renamed `subdivide_face_surface`/`subdivide_edge_curve`; `subdivide_face_counts_v_knots` added to `UpstreamFixes`; the four baseline harness paths kept unchanged; solidcore test + fixtures carried. |
-| `d94139534` | jyviko | `FilletGeom::exact_class` added, but b884's pre-#2485 `fillet_exact.rs` is kept (the flag only labels the face log); `set_back_fills` omitted; `blend_face_marks` kept. |
+| `d94139534` | jyviko | `FilletGeom::exact_class` added, but b884's pre-#2485 `fillet_exact.rs` is kept (the flag only labels the face log); `set_back_fills` omitted there (added later by #2369); `blend_face_marks` kept. |
 | `5dcc35ae0` | Karl Von Richter | exact |
 | `7e5fb57d2` | Karl Von Richter | exact |
 | `60d732e95` | Karl Von Richter | exact |
@@ -102,6 +136,7 @@ a corner-ball patch rather than as the newer definition record. There is no
 geometry or check relaxation.
 
 On this composed branch, changes to upstream code are limited to the pinned
-`78623e16` patch, the additional `dedee58fa` patch, and the local law-corner
-series above; the tracer adaptation is Intgral-local.
+`78623e16` patch, the `dedee58fa` patch, the `23a97889b` #2369 setback squash,
+the `69061cc3c` #2491 test-only change, and the local law-corner series
+above; the tracer adaptation is Intgral-local.
 `git diff 8ddce901671f1cebd9214a31d21895d725e886c8` shows all of them.

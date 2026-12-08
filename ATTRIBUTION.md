@@ -52,6 +52,24 @@ Every ported Rust file begins with a header naming the upstream source file(s) i
 derives from and a table mapping its Rust items to upstream names (see
 [`AGENTS.md`](https://github.com/tangency-labs/solidcore/blob/main/AGENTS.md#file-header)).
 
+## Committed test fixtures
+
+### Issue #2369 setback-corner fixtures
+
+- Repository: <https://github.com/tangency-labs/solidcore> (public upstream),
+  merge commit `23a97889b8a3d4e631130cd2e69036613ddeb134`
+- Author: Brett Lawson <brett19@gmail.com>; package copyright (c) 2026
+  SolidCraft contributors
+- Licence: Apache License, Version 2.0 (the same licence as this repository;
+  [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) are unchanged)
+- Files: `crates/solidcore/tests/data/issue_2369_g2_bar_corner.smb`,
+  `crates/solidcore/tests/data/issue_2369_g2_bar_corner_residues.smb` and
+  `crates/solidcore/tests/data/issue_2369_g2_pocket_corner.smb` (record files,
+  not code)
+- Use: the `issue_2369_g2_setback_corner` regression reads them to check the G2
+  setback corner on the bar and pocket cases. Unmodified from the upstream
+  merge; no substitute data.
+
 ## Test corpora
 
 These are fetched at run time (never committed) and used only by difftest's
