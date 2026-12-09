@@ -13,7 +13,7 @@ carried one upstream change, `78623e16604c701a827806c3f923655f21e8d041`
 Purpose: let Intcad v0.1.3 pass the normal result checks for an overlapping
 sphere/cylinder union in both operand orders.
 
-This composed scratch branch's current list is that pinned change plus:
+This fork branch's current list is that pinned change plus:
 
 - `dedee58fa2547f71c3cea642c250a86ffb77fc74` (#2357, WR-464; public upstream,
   fork `758829c`), in
@@ -59,6 +59,62 @@ This composed scratch branch's current list is that pinned change plus:
   Upstream later removed temporary ignores in `671609ca9`; this tree has none
   of those ignores (only the two dump helpers are ignored) and none were
   added.
+- `d5ace450e74bd0719da1c364992aa827e03f051e` (public upstream PR #2984,
+  merged as `02ed76491`, issue #2695; by bherbruck), in:
+  - `crates/solidcore/src/intersect/adv_surface_intersector.rs`
+  - `crates/solidcore/tests/fillet_rounds_meeting_at_a_knife_edge.rs` (new test)
+  - the upstream `docs/ssi.md` two-line hunk is **omitted**: that page does not
+    exist at this fork base
+
+  Purpose: count singular directions as one only when they are the same
+  direction (dot above `1 - 1e-6`) instead of upstream's `0.9` window (25.8°),
+  which read two branches crossing at a small angle as one tangent curve. It
+  makes rounding two top edges meeting at a knife-edge tip work below r 2.21.
+  This is unconditional: no `UpstreamFixes` flag is added or changed. The
+  port's patch-id intentionally differs from upstream's because of the omitted
+  documentation hunk.
+- `a26f816897e482d43f2e390d0681753d658f9b58` (public upstream #2520, WR-727;
+  `fix: a point contact inside a seam edge keeps its vertex in the boolean
+  cleanup (opt-in, WR-727, #2520)`), in:
+  - `crates/solidcore/src/kernel.rs`
+  - `crates/solidcore/src/topology/vertex.rs`
+  - `crates/solidcore/tests/boolean_api.rs` (both point-contact tests)
+  - `plan/upstream-issues/WR-727--topological-vertex-ignores-a-point-contacts-vertex-loop.md`
+
+  Purpose: `SmVertex::IsTopologicalVertex` counts only a vertex's edges, so a
+  vertex that is also a vertex loop in another face (two solids touching at
+  one point inside a seam edge) passed the cleanup, which then joined the
+  edge's two halves through `DeleteTopologicalVertex` and moved the other
+  face's vertex loop to the far end. The opt-in
+  `UpstreamFixes::topological_vertex_has_only_edge_uses` makes such a vertex
+  non-topological; the flag is off in native. No check is disabled or skipped.
+- `3c203047aa6ef1d446682b860175f631cc7dbcd0` (public upstream, merge of
+  PR #2642, #2560; branch commit `9c080d4e0a28c8e1752d7c0753fef2bc5b9e51b2`;
+  first-parent diff
+  `f24a9b769d88ffab22fa3b56912b3e0b4fa8784d..3c203047`), in:
+  - `crates/solidcore/src/surface/surface/assert_valid.rs`
+  - `plan/upstream-issues/WR-737--point-grid-monotonic-reads-one-ulp-of-noise-as-a-reversal.md`
+    (added verbatim; the local port had omitted it)
+
+  Purpose: AssertValid test #5 uses a rounding-aware monotonicity walk, so a
+  collapsed pole row carrying one ulp of coordinate noise is not read as a
+  reversal. It is **unflagged** (`UpstreamFixes` unchanged); the five upstream
+  tests are included unchanged. The squash author is Markus Reichart; its
+  donor commit dropped the upstream `Co-Authored-By` trailer, which is restored
+  in the commit message. No check is disabled or skipped.
+- `8a2f508218546508b3ec4cb84866c378f82c9e5c` (public upstream #16717, by
+  raykholo; native subset), in:
+  - `crates/solidcore/src/curve/curve/p2.rs`
+  - `crates/solidcore/src/geom.rs`
+  - `crates/solidcore/src/geom/plane_height.rs`
+  - `crates/solidcore/src/topology/face.rs`
+  - `crates/solidcore/src/topology/face/curve_on.rs`
+
+  Purpose: an Extrude Cut or Join up to a curved/slanted face bounds its tool
+  by the picked face's extended surface instead of passing the face, with an
+  exact section-on-face check. The port carries only the native kernel subset;
+  the `solidcore-ops` and CLI layers are not in this repository. No check is
+  disabled or skipped.
 - the local law-corner port series below, ported from the same public
   `tangency-labs/solidcore` history.
 
@@ -82,13 +138,13 @@ upstream change:
   it adds no kernel or `NetScope` tolerance state, changes no other call site,
   and adds no environment counters or wrapper change.
 
-## Local law-corner port series (scratch, not a release)
+## Local law-corner port series (local fork port, not part of the pinned source)
 
-On top of `b8847093a112c576a5da026969be3a409e37cc39` this scratch checkout
-carries a local, unreleased port of the public `tangency-labs/solidcore`
-law-corner work. It exists only for Platform v0.1.4 review and is not part of
-the pinned Intcad source. All ported changes are Apache-2.0 from the same
-public repository; the upstream `LICENSE` and `NOTICE` are unchanged.
+On top of `b8847093a112c576a5da026969be3a409e37cc39` this branch carries a
+local port of the public `tangency-labs/solidcore` law-corner work. It is not
+part of the pinned Intcad source and is carried for Platform review. All ported
+changes are Apache-2.0 from the same public repository; the upstream `LICENSE`
+and `NOTICE` are unchanged.
 
 Source→port map (upstream SHA → adaptation; every other pick is exact):
 
@@ -135,8 +191,10 @@ surface for `corner_definition()` will get none, and the face log treats it as
 a corner-ball patch rather than as the newer definition record. There is no
 geometry or check relaxation.
 
-On this composed branch, changes to upstream code are limited to the pinned
+On this fork branch, changes to upstream code are limited to the pinned
 `78623e16` patch, the `dedee58fa` patch, the `23a97889b` #2369 setback squash,
-the `69061cc3c` #2491 test-only change, and the local law-corner series
-above; the tracer adaptation is Intgral-local.
+the `69061cc3c` #2491 test-only change, the `d5ace450e` #2984 intersect change
+(without its `docs/ssi.md` hunk), the `a26f816` WR-727 change, the `3c203047`
+WR-737 change, the `8a2f50821` #16717 native subset, and the local law-corner
+series above; the tracer adaptation is Intgral-local.
 `git diff 8ddce901671f1cebd9214a31d21895d725e886c8` shows all of them.
