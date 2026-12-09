@@ -923,6 +923,60 @@ pub(crate) fn classify_interval_on_face(
         .collect())
 }
 
+/// One interval of [`classify_interval_on_face_strict`]: its parameter interval and the class
+/// of its interior.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FaceIntervalClass {
+    pub interval: Extent1d,
+    pub class: PointClassType,
+}
+
+/// [`classify_interval_on_face`] without discarding failures: every error from the
+/// classification propagates, and the interval list is returned so the caller can require
+/// non-empty, contiguous coverage.
+pub(crate) fn classify_interval_on_face_strict(
+    k: &Kernel,
+    b: &mut Brep,
+    f: FaceId,
+    curve: &Curve,
+    interval: Extent1d,
+    tol: f64,
+) -> Result<Vec<FaceIntervalClass>> {
+    let mut objects = FaceClassify { brep: b, curve };
+    let init = ClassificationInit {
+        curve: Some(ClassHandle::Curve),
+        interval,
+        uv_curve: None,
+        src_zone_tol_3d: zone_tol3d(k, tol),
+        opt_data_size: 0,
+        is_curve_owned: false,
+        is_curve_current: true,
+        surface1: None,
+        surface2: None,
+        uv_curve2: None,
+        ti: None,
+    };
+    let mut classification = CurveClassification::with_curve(k, &init)?;
+    curve_on_classify_mut(
+        k,
+        f,
+        &mut objects,
+        true,
+        &mut classification,
+        false,
+        false,
+        true,
+    )?;
+    Ok(classification
+        .intervals()
+        .iter()
+        .map(|i| FaceIntervalClass {
+            interval: i.interval,
+            class: i.mid.point_class(),
+        })
+        .collect())
+}
+
 /// One interval of [`classify_free_curve_on_face`]: its parameter interval, the class of
 /// its interior, and the class of each end with the edge it lies on (`None` off an edge).
 #[derive(Debug, Clone, Copy)]

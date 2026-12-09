@@ -6,6 +6,7 @@
 
 pub mod assert_tests;
 pub mod curve_on;
+pub mod curve_on_strict;
 pub mod p1;
 pub mod p2;
 pub mod p3;
