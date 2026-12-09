@@ -70,6 +70,28 @@ derives from and a table mapping its Rust items to upstream names (see
   setback corner on the bar and pocket cases. Unmodified from the upstream
   merge; no substitute data.
 
+## Local seam-image fix
+
+`crates/solidcore/src/intersect/surface_drop_curve.rs` carries two hunks and
+one test from public upstream commit
+`82e654550212518b6c1ca6075dda691583f180c4` (#3005 part 1 of 3), in
+<https://github.com/tangency-labs/solidcore>, authored by jyviko
+<2501648+jyviko@users.noreply.github.com>: the iso curve's `along_seam` check
+and the removal of a solution whose image across the seam lies on the iso
+curve, with the donor's test
+`a_line_along_a_cone_seam_drops_to_both_seam_lines` verbatim. Licence: Apache
+License, Version 2.0, the same licence as this repository ([`LICENSE`](LICENSE)
+and [`NOTICE`](NOTICE) unchanged). No other part of #3005 is taken, no asset
+is added, and no upstream test is edited.
+
+## Local strict classifier hardening
+
+`crates/solidcore/src/topology/face/curve_on_strict.rs` and the new
+`classify_interval_on_face_strict` beside the upstream curve-on-face code are
+Intgral-authored local hardening, not upstream code. They add no asset and
+change no upstream file's existing items or tests; the Apache-2.0 `LICENSE` and
+`NOTICE` are unchanged.
+
 ## Test corpora
 
 These are fetched at run time (never committed) and used only by difftest's
