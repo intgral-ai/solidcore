@@ -84,6 +84,31 @@ License, Version 2.0, the same licence as this repository ([`LICENSE`](LICENSE)
 and [`NOTICE`](NOTICE) unchanged). No other part of #3005 is taken, no asset
 is added, and no upstream test is edited.
 
+## Local variable-radius edge-leader fix
+
+`crates/solidcore/src/blend/fillet_standard_solver/p2.rs` carries a
+`CircularCrossSectionFsg::definition_surface` hunk from public upstream
+commit `676f5e2c9ceeadce399100c4b743357c07e6e8a2` (#15010, "Fillet
+definitions through the record: Surface::Blend"), in
+<https://github.com/tangency-labs/solidcore>, authored by jyviko
+<jyviko@gmail.com> with the `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+trailer: every edge-backed `VariableRadius` leader is cut to
+the stations' parameter range before the round is built, so its control
+points are of the part's size and the round is built on the cut curve.
+Licence: Apache License, Version 2.0, the same licence as this repository
+([`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) unchanged). No other part of
+#15010 is taken and no asset is added.
+
+## Local station-range correction
+
+The station-range guard in the same `p2::definition_surface` is
+Intgral-authored local correction, not upstream: the clamped station ends are
+compared in order and the leader is cut only when they form a positive-length
+range different from the whole, so wholly disjoint stations keep the leader
+uncut (the pinned behavior) instead of requesting a trim the donor code would
+build from reversed ends. It carries no flag, changes no tolerance, and adds
+no asset; the Apache-2.0 `LICENSE` and `NOTICE` are unchanged.
+
 ## Local strict classifier hardening
 
 `crates/solidcore/src/topology/face/curve_on_strict.rs` and the new
