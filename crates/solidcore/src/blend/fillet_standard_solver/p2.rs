@@ -2446,6 +2446,34 @@ impl FilletSolverOps for ConstantDistanceFs {
 
 // ---- surface generators -------------------------------------------------------------------------
 
+/// The edge's leader cut to the stations' parameters: the part of the whole interval `whole`
+/// that the finite station parameters `stations` span, or `None` when there is nothing to cut
+/// (fewer than two distinct finite stations, or stations that do not overlap the leader).
+///
+/// The clamped ends are compared in order: `Extent1d::from_min_max` swaps reversed ends, so
+/// stations wholly above or below the leader must not be read as a cut through it.
+fn leader_cut(whole: Extent1d, stations: impl IntoIterator<Item = f64>) -> Option<Extent1d> {
+    let (lo, hi) = stations
+        .into_iter()
+        .filter(|t| t.is_finite())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
+            (lo.min(t), hi.max(t))
+        });
+    if lo < hi {
+        // The clamped ends compared in order: `from_min_max` swaps reversed ends, which would
+        // read stations wholly above or below the leader as a cut through it.
+        let a = lo.max(whole.min());
+        let b = hi.min(whole.max());
+        if a < b {
+            let cut = Extent1d::from_raw(a, b);
+            if cut != whole {
+                return Some(cut);
+            }
+        }
+    }
+    None
+}
+
 impl CircularCrossSectionFsg {
     /// `SmCircularCrossSectionFSG::CreateSurface(rFilletSolver, pCenterLine,
     /// pRail1Curve, pRail2Curve, crFilletPoints, pSurf1, pUV1, pSurf2, pUV2,
@@ -3032,24 +3060,18 @@ impl CircularCrossSectionFsg {
                 // 1e-9 mm, and every move of the round's frame (its recertificate is taken in its
                 // own) carries that rounding into the leader, past the round's bound. Cut, its
                 // control points are of the part's size; the round is built on the cut curve.
-                let station_ts = points
-                    .iter()
-                    .filter_map(|p| p.user_doubles.first().copied())
-                    .filter(|t| t.is_finite());
-                let (lo, hi) = station_ts
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
-                        (lo.min(t), hi.max(t))
-                    });
                 let whole = leader.natural_interval();
-                if lo < hi {
-                    let mut cut = Extent1d::from_min_max(lo.max(whole.min()), hi.min(whole.max()));
-                    if cut.length() > 0.0 && cut != whole {
-                        leader.trim(
-                            k,
-                            &mut cut,
-                            crate::nurbs::b_spline_curve_n_lib::TrimMode::Notify,
-                        )?;
-                    }
+                if let Some(mut cut) = leader_cut(
+                    whole,
+                    points
+                        .iter()
+                        .filter_map(|p| p.user_doubles.first().copied()),
+                ) {
+                    leader.trim(
+                        k,
+                        &mut cut,
+                        crate::nurbs::b_spline_curve_n_lib::TrimMode::Notify,
+                    )?;
                 }
                 leader.set_out_of_bounds_enabled(true);
                 let Some(mut law) = law_in_parameter(lb)? else {
@@ -3894,5 +3916,49 @@ mod tests {
             none,
         );
         assert!(matches!(r, Err(SolidError::Upstream { .. })));
+    }
+
+    fn whole() -> Extent1d {
+        Extent1d::from_raw(0.0, 1.0)
+    }
+
+    #[test]
+    fn leader_cut_takes_the_stations_clamped_to_the_leader() {
+        let cut = leader_cut(whole(), [0.5, 2.0]).expect("overlap");
+        assert_eq!(cut, Extent1d::from_raw(0.5, 1.0));
+        let cut = leader_cut(whole(), [2.0, 0.5]).expect("either station order");
+        assert_eq!(cut, Extent1d::from_raw(0.5, 1.0));
+    }
+
+    #[test]
+    fn leader_cut_leaves_stations_above_the_leader_uncut() {
+        assert!(leader_cut(whole(), [2.0, 3.0]).is_none());
+    }
+
+    #[test]
+    fn leader_cut_leaves_stations_below_the_leader_uncut() {
+        assert!(leader_cut(whole(), [-3.0, -2.0]).is_none());
+    }
+
+    #[test]
+    fn leader_cut_does_not_trim_at_a_single_boundary_contact() {
+        assert!(leader_cut(whole(), [1.0, 2.0]).is_none());
+        assert!(leader_cut(whole(), [-1.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn leader_cut_does_not_trim_the_whole_leader() {
+        assert!(leader_cut(whole(), [0.0, 1.0]).is_none());
+        assert!(leader_cut(whole(), [-1.0, 2.0]).is_none());
+    }
+
+    #[test]
+    fn leader_cut_ignores_non_finite_and_equal_stations() {
+        assert!(leader_cut(whole(), []).is_none());
+        assert!(leader_cut(whole(), [0.5, 0.5]).is_none());
+        assert!(leader_cut(whole(), [f64::NAN, f64::INFINITY, f64::NEG_INFINITY]).is_none());
+        assert!(leader_cut(whole(), [f64::NAN, 0.4, f64::INFINITY]).is_none());
+        let cut = leader_cut(whole(), [f64::NAN, 0.4, 5.0]).expect("two finite stations");
+        assert_eq!(cut, Extent1d::from_raw(0.4, 1.0));
     }
 }
